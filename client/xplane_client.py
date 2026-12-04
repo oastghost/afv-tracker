@@ -297,7 +297,7 @@ class XPlaneWorker(QThread):
         tel = Telemetry(timestamp=time.time(), **kwargs)
 
         if prev_on_ground is False and tel.on_ground is True:
-            tel.touchdown_fpm = abs(tel.vertical_speed_fpm)
+            tel.touchdown_fpm = tel.vertical_speed_fpm
             log.info("Touchdown! Rate: %.0f fpm", tel.touchdown_fpm)
 
         return tel
