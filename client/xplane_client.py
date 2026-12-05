@@ -253,7 +253,8 @@ class XPlaneWorker(QThread):
         idx = 0
         self._index_map = {}
         for dataref, attr, transform in _DATAREFS:
-            self._send_rref_request(sock, addr, dataref, idx, freq)
+            sample_hz = 20 if attr in ("vertical_speed_fpm", "on_ground") else freq
+            self._send_rref_request(sock, addr, dataref, idx, sample_hz)
             self._index_map[idx] = (attr, transform)
             idx += 1
         for i, attr in enumerate(_ENGINE_RUN_ATTRS):
