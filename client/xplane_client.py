@@ -162,7 +162,8 @@ class XPlaneWorker(QThread):
                 self.connected.emit(version_label)
                 log.info("X-Plane UDP session established — %s (%s:%d)", version_label, host, port)
 
-                prev_on_ground = True
+                prev_on_ground = None
+                pending_touchdown = None
                 last_emit = 0.0
                 last_packet = time.monotonic()
 
@@ -171,6 +172,10 @@ class XPlaneWorker(QThread):
                         data, _addr = sock.recvfrom(4096)
                         last_packet = time.monotonic()
                         self._ingest_rref_packet(data)
+                        sample = self._build_telemetry(prev_on_ground)
+                        if sample.touchdown_fpm is not None and pending_touchdown is None:
+                            pending_touchdown = sample.touchdown_fpm
+                        prev_on_ground = sample.on_ground
                     except socket.timeout:
                         if time.monotonic() - last_packet > _NO_DATA_TIMEOUT:
                             log.info("X-Plane UDP: no data for %ds, reconnecting.", _NO_DATA_TIMEOUT)
@@ -179,8 +184,9 @@ class XPlaneWorker(QThread):
                     now = time.monotonic()
                     if self._values and now - last_emit >= self.poll_interval:
                         tel = self._build_telemetry(prev_on_ground)
+                        tel.touchdown_fpm = pending_touchdown
+                        pending_touchdown = None
                         self.telemetry_update.emit(tel)
-                        prev_on_ground = tel.on_ground
                         last_emit = now
 
             except OSError as e:
@@ -247,7 +253,8 @@ class XPlaneWorker(QThread):
         idx = 0
         self._index_map = {}
         for dataref, attr, transform in _DATAREFS:
-            self._send_rref_request(sock, addr, dataref, idx, freq)
+            sample_hz = 20 if attr in ("vertical_speed_fpm", "on_ground") else freq
+            self._send_rref_request(sock, addr, dataref, idx, sample_hz)
             self._index_map[idx] = (attr, transform)
             idx += 1
         for i, attr in enumerate(_ENGINE_RUN_ATTRS):
@@ -277,7 +284,7 @@ class XPlaneWorker(QThread):
             if idx in self._index_map:
                 self._values[idx] = val
 
-    def _build_telemetry(self, prev_on_ground: bool) -> Telemetry:
+    def _build_telemetry(self, prev_on_ground: Optional[bool]) -> Telemetry:
         kwargs = {}
         for idx, (attr, transform) in self._index_map.items():
             raw = self._values.get(idx)
@@ -291,7 +298,7 @@ class XPlaneWorker(QThread):
         tel = Telemetry(timestamp=time.time(), **kwargs)
 
         if prev_on_ground is False and tel.on_ground is True:
-            tel.touchdown_fpm = abs(tel.vertical_speed_fpm)
+            tel.touchdown_fpm = tel.vertical_speed_fpm
             log.info("Touchdown! Rate: %.0f fpm", tel.touchdown_fpm)
 
         return tel
